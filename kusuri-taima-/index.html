@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>お薬管理タイマー</title>
+    <style>
+        body {
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            background-color: #f0f8ff;
+            color: #333;
+            text-align: center;
+            padding: 20px;
+            margin: 0;
+        }
+        h1 {
+            color: #0066cc;
+            font-size: 2rem;
+            margin-bottom: 5px;
+        }
+        .container {
+            max-width: 500px;
+            margin: 20px auto;
+            background: white;
+            padding: 30px;
+            border-radius: 20px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+        .alarm-banner {
+            background-color: #ffcc00;
+            color: #333;
+            padding: 10px;
+            border-radius: 10px;
+            font-weight: bold;
+            margin-bottom: 20px;
+            display: none;
+            animation: blink 1s infinite;
+        }
+        @keyframes blink {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+        .btn-container {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            margin: 30px 0;
+        }
+        .pill-button {
+            font-size: 1.5rem;
+            font-weight: bold;
+            padding: 20px;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: background 0.3s, transform 0.1s;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            width: 100%;
+            display: block;
+        }
+        .pill-button:active {
+            transform: scale(0.98);
+        }
+        .morning { background-color: #ff9999 !important; color: white !important; }
+        .noon { background-color: #ffcc66 !important; color: #333 !important; }
+        .evening { background-color: #6699ff !important; color: white !important; }
+        .done { background-color: #ccc !important; color: #666 !important; cursor: not-allowed; }
+
+        .history {
+            margin-top: 30px;
+            text-align: left;
+            background: #f7f7f7;
+            padding: 20px;
+            border-radius: 10px;
+            min-height: 60px;
+        }
+        .history h3 { margin-top: 0; color: #555; border-bottom: 2px solid #0066cc; padding-bottom: 5px; }
+        ul { list-style: none; padding: 0; margin: 0; }
+        li { padding: 10px 0; border-bottom: 1px solid #ddd; font-size: 1.1rem; }
+        
+        /* 履歴を消去するボタン */
+        .clear-btn {
+            background-color: #999;
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 0.8rem;
+            float: right;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>薬のんだよタイマー</h1>
+        <p style="font-size: 1.2rem; font-weight: bold; color: #666;">今日飲んだらボタンを押してください</p>
+
+        <div id="alarm-alert" class="alarm-banner">
+            ⚠️ お薬の時間です！早く飲みましょう！
+        </div>
+
+        <div class="btn-container">
+            <button id="btn-morning" class="pill-button morning" onclick="takePill('朝')">☀️ 朝の薬を飲む</button>
+            <button id="btn-noon" class="pill-button noon" onclick="takePill('昼')">🌤️ 昼の薬を飲む</button>
+            <button id="btn-evening" class="pill-button evening" onclick="takePill('夜')">🌙 夜の薬を飲む</button>
+        </div>
+
+        <div class="history">
+            <button class="clear-btn" onclick="clearHistory()">きろくを消す</button>
+            <h3>📝 飲んだ記録</h3>
+            <ul id="history-list">
+                <!-- ここに記録が追加されます -->
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        let audioInterval;
+
+        // ページを開いたときに自動で実行される処理
+        window.onload = function() {
+            // 保存されている履歴を読み込んで画面に表示する
+            loadHistory();
+        };
+
+        function playAlarmSound() {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            audioInterval = setInterval(() => {
+                let osc = audioCtx.createOscillator();
+                let gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.15);
+            }, 1000);
+        }
+
+        function stopAlarm() {
+            if (audioInterval) {
+                clearInterval(audioInterval);
+            }
+            document.getElementById('alarm-alert').style.display = 'none';
+        }
+
+        // テスト用アラーム(本当は1時間)//
+        setTimeout(() => {
+            document.getElementById('alarm-alert').style.display = 'block';
+            playAlarmSound();
+        }, 10000);
+
+
+        // ボタンを押したときの動き
+        function takePill(timeSlot) {
+            stopAlarm();
+
+            const now = new Date();
+            const timeString = `${now.getHours()}時${now.getMinutes()}分`;
+            const logMessage = `✅ 【${timeSlot}】 ${timeString} にのみました！`;
+
+            // 1. 画面に表示する
+            addToList(logMessage);
+
+            // 2. ブラウザに保存する
+            saveToStorage(logMessage, timeSlot);
+
+            // 3. ボタンを押せなくする
+            disableButton(timeSlot);
+        }
+
+        // 画面のリストに記録を追加する関数
+        function addToList(text) {
+            const list = document.getElementById('history-list');
+            const listItem = document.createElement('li');
+            listItem.textContent = text;
+            list.appendChild(listItem);
+        }
+
+        // ボタンを押せなくする関数
+        function disableButton(timeSlot) {
+            let buttonId = '';
+            if(timeSlot === '朝') buttonId = 'btn-morning';
+            if(timeSlot === '昼') buttonId = 'btn-noon';
+            if(timeSlot === '夜') buttonId = 'btn-evening';
+
+            const button = document.getElementById(buttonId);
+            if (button) {
+                button.classList.add('done');
+                button.innerText = `👍 ${timeSlot}の薬は飲みました`;
+                button.disabled = true;
+            }
+        }
+
+        // データをLocalStorageに保存する
+        function saveToStorage(message, timeSlot) {
+            // すでに保存されている履歴を取得（なければ空の配列）
+            let history = JSON.parse(localStorage.getItem('pillHistory')) || [];
+            history.push(message);
+            localStorage.setItem('pillHistory', JSON.stringify(history));
+
+            // 今日押されたボタンのデータも保存
+            let pressedButtons = JSON.parse(localStorage.getItem('pressedButtons')) || [];
+            if (!pressedButtons.includes(timeSlot)) {
+                pressedButtons.push(timeSlot);
+            }
+            localStorage.setItem('pressedButtons', JSON.stringify(pressedButtons));
+        }
+
+        // 保存されたデータを読み込んで画面を元通りにする
+        function loadHistory() {
+            // 履歴の読み込み
+            let history = JSON.parse(localStorage.getItem('pillHistory')) || [];
+            history.forEach(message => {
+                addToList(message);
+            });
+
+            // 押されたボタンの状態を復元
+            let pressedButtons = JSON.parse(localStorage.getItem('pressedButtons')) || [];
+            pressedButtons.forEach(timeSlot => {
+                disableButton(timeSlot);
+            });
+        }
+
+        // 記録をすべて消去する（テストしやすくするため）
+        function clearHistory() {
+            if(confirm("これまでの記録をすべて消しますか？")) {
+                localStorage.removeItem('pillHistory');
+                localStorage.removeItem('pressedButtons');
+                location.reload(); // 画面をリフレッシュ
+            }
+        }
+    </script>
+
+</body>
+</html>
+
+
